@@ -1,0 +1,49 @@
+name: render-video
+
+on:
+  workflow_dispatch:
+    inputs:
+      post_id:
+        description: "Identificativo del post (lettere, numeri, . _ -)"
+        required: true
+      hook:
+        description: "Frase iniziale"
+        required: true
+      line2:
+        description: "Seconda frase"
+        required: true
+      cta:
+        description: "Invito finale"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installa FFmpeg e font
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+      - name: Monta il video
+        env:
+          POST_ID: ${{ inputs.post_id }}
+          HOOK: ${{ inputs.hook }}
+          LINE2: ${{ inputs.line2 }}
+          CTA: ${{ inputs.cta }}
+        run: bash render.sh
+      - name: Pubblica il file come release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POST_ID: ${{ inputs.post_id }}
+        run: |
+          # Non sovrascrive mai un video esistente.
+          if gh release view "v-$POST_ID" >/dev/null 2>&1; then echo "Release già esistente"; exit 1; fi
+          gh release create "v-$POST_ID" out/video.mp4 --title "$POST_ID" --notes "sha256: $(cat out/video.sha256)"
