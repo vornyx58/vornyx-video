@@ -12,14 +12,35 @@ TPL="${TEMPLATE:-}"
 [[ "$TPL" =~ ^[123]$ ]] || TPL=$(( $(printf '%s' "$POST_ID" | cksum | cut -d' ' -f1) % 3 + 1 ))
 
 mkdir -p out txt
-clean() { printf '%s' "$1" | tr -d '\r' | tr '\n' ' ' | cut -c1-"$2" | fold -s -w "$3"; }
-clean "${HOOK:-}" 90 16 > txt/hook.txt
-clean "${LINE2:-}" 120 20 > txt/line2.txt
-clean "${CTA:-}" 60 24 > txt/cta.txt
-clean "$(printf '%s' "${PRODUCT:-}" | tr '[:lower:]' '[:upper:]')" 40 40 > txt/product.txt
+rm -f txt/*
+# Ogni riga va in un file a parte, senza a capo: così nessun carattere invisibile finisce nel video.
+lines() {
+  python3 - "$@" <<'PY'
+import sys, textwrap
+name, text, mx, width = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+text = " ".join(text.split())[:mx]
+rows = textwrap.wrap(text, width, break_long_words=True) if text else []
+for i, r in enumerate(rows, 1):
+    open(f"txt/{name}_{i}.txt", "w", encoding="utf-8").write(r.strip())
+print(len(rows))
+PY
+}
+case "$TPL" in 1) HW=16; LW=20 ;; 2) HW=16; LW=17 ;; 3) HW=14; LW=19 ;; esac
+NH=$(lines hook "${HOOK:-}" 90 "$HW")
+NL=$(lines line2 "${LINE2:-}" 120 "$LW")
+NC=$(lines cta "${CTA:-}" 60 24)
+NP=$(lines product "$(printf '%s' "${PRODUCT:-}" | tr '[:lower:]' '[:upper:]')" 40 40)
 printf '%s' 'VØRNYX' > txt/brand.txt
 printf '%s' 'BUILT OUTSIDE THE SYSTEM' > txt/slogan.txt
-for f in hook line2; do [ -s "txt/$f.txt" ] || { echo "Testo $f vuoto"; exit 1; }; done
+[ "$NH" -gt 0 ] && [ "$NL" -gt 0 ] || { echo "Testo vuoto"; exit 1; }
+
+# Scrive una riga di drawtext per ogni riga di testo: nome, x, y iniziale, dimensione, colore, passo, opzioni.
+draw() {
+  local n; n=$(ls txt/"$1"_*.txt 2>/dev/null | wc -l)
+  for ((i = 1; i <= n; i++)); do
+    printf 'drawtext=fontfile=%s:x=%s:textfile=txt/%s_%d.txt:fontsize=%s:fontcolor=%s:y=%d:%s,' "$FONT" "$2" "$1" "$i" "$4" "$5" $(( $3 + (i - 1) * $6 )) "$7"
+  done
+}
 
 fade() { echo "if(lt(t,$1+0.4),(t-$1)/0.4,if(gt(t,$2-0.4),($2-t)/0.4,1))"; }
 on() { echo "enable='between(t,$1,$2)':alpha='$(fade "$1" "$2")'"; }
@@ -41,16 +62,16 @@ esac
 case "$TPL" in
 1) # CENTRO: barra lime, testo centrato con eco lime.
   VF="drawbox=x=80:y=520:w=920:h=8:color=$LIME:t=fill,"
-  VF+="drawtext=$C+6:textfile=txt/hook.txt:fontsize=96:fontcolor=$LIME:line_spacing=18:y=640:enable='between(t,0,3)':alpha='0.45*$(fade 0 3)',"
-  VF+="drawtext=$C:textfile=txt/hook.txt:fontsize=96:fontcolor=$BONE:line_spacing=18:y=640:$(on 0 3),"
-  VF+="drawtext=$C:textfile=txt/line2.txt:fontsize=76:fontcolor=$BONE:line_spacing=16:y=640:$(on 3 6),"
+  VF+="$(draw hook '(w-text_w)/2+6' 640 96 $LIME 116 "enable='between(t,0,3)':alpha='0.45*$(fade 0 3)'")"
+  VF+="$(draw hook '(w-text_w)/2' 640 96 $BONE 116 "$(on 0 3)")"
+  VF+="$(draw line2 '(w-text_w)/2' 640 76 $BONE 94 "$(on 3 6)")"
   ;;
 2) # BLOCCO: apertura su fondo lime con testo scuro, poi stacco sul nero.
   VF="drawbox=x=0:y=0:w=1080:h=1920:color=$LIME:t=fill:enable='between(t,0,3)',"
-  VF+="drawtext=$L:textfile=txt/hook.txt:fontsize=90:fontcolor=$INK:line_spacing=20:y=560:enable='between(t,0,3)',"
+  VF+="$(draw hook 110 560 90 $INK 112 "enable='between(t,0,3)'")"
   VF+="drawbox=x=110:y=500:w=160:h=14:color=$INK:t=fill:enable='between(t,0,3)',"
   VF+="drawbox=x=110:y=560:w=14:h=500:color=$LIME:t=fill:enable='between(t,3,6)',"
-  VF+="drawtext=fontfile=$FONT:x=160:textfile=txt/line2.txt:fontsize=78:fontcolor=$BONE:line_spacing=16:y=580:$(on 3 6),"
+  VF+="$(draw line2 160 580 78 $BONE 96 "$(on 3 6)")"
   ;;
 3) # CORNICE: cornice tecnica con angoli lime e numerazione.
   VF="drawbox=x=60:y=60:w=960:h=1800:color=$ASH:t=3,"
@@ -59,20 +80,16 @@ case "$TPL" in
   VF+="drawtext=fontfile=$FONT_L:x=110:y=120:text='01 / 03':fontsize=34:fontcolor=$ASH:enable='between(t,0,3)',"
   VF+="drawtext=fontfile=$FONT_L:x=110:y=120:text='02 / 03':fontsize=34:fontcolor=$ASH:enable='between(t,3,6)',"
   VF+="drawtext=fontfile=$FONT_L:x=110:y=120:text='03 / 03':fontsize=34:fontcolor=$ASH:enable='between(t,6,9)',"
-  VF+="drawtext=$L:textfile=txt/hook.txt:fontsize=98:fontcolor=$BONE:line_spacing=18:y=620:$(on 0 3),"
-  VF+="drawtext=$L:textfile=txt/line2.txt:fontsize=76:fontcolor=$LIME:line_spacing=16:y=620:$(on 3 6),"
+  VF+="$(draw hook 110 620 98 $BONE 118 "$(on 0 3)")"
+  VF+="$(draw line2 110 620 76 $LIME 94 "$(on 3 6)")"
   ;;
 esac
 
 # Chiusura comune: marchio, slogan, prodotto e invito finale.
 VF+="drawtext=$C:textfile=txt/brand.txt:fontsize=150:fontcolor=$LIME:y=700:$(on 6 9),"
 VF+="drawtext=$C:textfile=txt/slogan.txt:fontsize=48:fontcolor=$BONE:y=900:$(on 6 9)"
-if [ -s txt/product.txt ]; then
-  VF+=",drawtext=$C:textfile=txt/product.txt:fontsize=52:fontcolor=$BONE:y=1080:$(on 6 9)"
-fi
-if [ -s txt/cta.txt ]; then
-  VF+=",drawtext=$C:textfile=txt/cta.txt:fontsize=56:fontcolor=$LIME:line_spacing=12:y=1500:$(on 6 9)"
-fi
+[ "$NP" -gt 0 ] && VF+=",$(draw product '(w-text_w)/2' 1080 52 $BONE 64 "$(on 6 9)")" && VF="${VF%,}"
+[ "$NC" -gt 0 ] && VF+=",$(draw cta '(w-text_w)/2' 1500 56 $LIME 70 "$(on 6 9)")" && VF="${VF%,}"
 # Barra di avanzamento in basso, uguale in tutti i modelli.
 VF+=",drawbox=x=0:y=1904:w=1080:h=16:color=$ASH:t=fill"
 VF+=",drawbox=x=0:y=1904:w=360:h=16:color=$LIME:t=fill:enable='gte(t,0)'"
