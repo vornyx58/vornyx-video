@@ -16,6 +16,14 @@ on:
         description: "Invito finale"
         required: false
         default: ""
+      product:
+        description: "Nome del prodotto (facoltativo)"
+        required: false
+        default: ""
+      template:
+        description: "Modello grafico 1, 2 o 3 (vuoto = automatico)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -38,6 +46,8 @@ jobs:
           HOOK: ${{ inputs.hook }}
           LINE2: ${{ inputs.line2 }}
           CTA: ${{ inputs.cta }}
+          PRODUCT: ${{ inputs.product }}
+          TEMPLATE: ${{ inputs.template }}
         run: bash render.sh
       - name: Pubblica il file come release
         env:
